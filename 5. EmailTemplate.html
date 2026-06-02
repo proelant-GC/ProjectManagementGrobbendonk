@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="UTF-8">
+  <title>Notificatie Systeemfout</title>
+  <style>
+    body {
+      font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+      background-color: #f9fafb;
+      color: #374151;
+      margin: 0;
+      padding: 0;
+    }
+    .container {
+      max-width: 600px;
+      margin: 40px auto;
+      background-color: #ffffff;
+      border-radius: 8px;
+      border: 1px solid #e5e7eb;
+      overflow: hidden;
+      box-shadow: 0 4px 6px rgba(0, 0, 0, 0.05);
+    }
+    .header {
+      background-color: #ffffff;
+      padding: 24px;
+      text-align: center;
+      border-bottom: 1px solid #f3f4f6;
+    }
+    .header img {
+      max-height: 80px;
+      width: auto;
+    }
+    .content {
+      padding: 32px 24px;
+    }
+    .alert-box {
+      background-color: #fef2f2;
+      border-left: 4px solid #ef4444;
+      padding: 16px;
+      margin-top: 16px;
+      margin-bottom: 24px;
+      border-radius: 0 4px 4px 0;
+    }
+    .alert-title {
+      color: #b91c1c;
+      font-weight: 600;
+      font-size: 16px;
+      margin-top: 0;
+      margin-bottom: 8px;
+    }
+    .alert-message {
+      color: #7f1d1d;
+      margin: 0;
+      font-family: monospace;
+      font-size: 14px;
+    }
+    .footer {
+      background-color: #f9fafb;
+      padding: 16px 24px;
+      text-align: center;
+      font-size: 12px;
+      color: #6b7280;
+      border-top: 1px solid #e5e7eb;
+    }
+    h2 {
+      color: #111827;
+      margin-top: 0;
+    }
+    p {
+      line-height: 1.5;
+    }
+  </style>
+</head>
+<body>
+
+  <div class="container">
+    <div class="header">
+      <img src="https://lh3.googleusercontent.com/d/1vjcPnoY-HWaRfamH_B6E-J_rh6NEPUVA" alt="Lokaal Bestuur Grobbendonk">
+    </div>
+    
+    <div class="content">
+      <h2>Automatische Update Gefaald</h2>
+      <p>Beste beheerder,</p>
+      <p>Er is een technische fout opgetreden tijdens de automatische achtergrondtaak (het updaten van de projectstatussen in het dashboard).</p>
+      
+      <div class="alert-box">
+        <h3 class="alert-title">Foutmelding:</h3>
+        <p class="alert-message"><?= errorMessage ?></p>
+      </div>
+      
+      <p><strong>Tijdstip van optreden:</strong> <?= timestamp ?></p>
+      
+      <p>Gelieve de parametersheet en de logs in de Master Sheet te controleren. Deze fout is ook opgeslagen in de "Logs" tab van je spreadsheet.</p>
+    </div>
+    
+    <div class="footer">
+      Dit is een automatisch gegenereerd bericht vanuit de Project Automatisatie Applicatie.
+    </div>
+  </div>
+
+</body>
+</html>

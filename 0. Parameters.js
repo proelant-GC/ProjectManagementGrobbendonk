@@ -23,6 +23,7 @@ function onOpen() {
     .createMenu('⚙️ Project Automatisatie')
     .addItem('Start 8-uurlijkse Status Update', 'createUpdateTrigger')
     .addItem('Stop Status Update', 'stopTriggerFromMenu')
+    .addItem('Manuele sync projectfiches','updateDashboardStatuses')
     .addToUi();
 }
 
@@ -33,7 +34,7 @@ function createUpdateTrigger() {
   deleteUpdateTrigger(); // Voorkom dubbele triggers
   ScriptApp.newTrigger('updateDashboardStatuses')
     .timeBased()
-    .everyHours(8)
+    .everyHours(2)
     .create();
   SpreadsheetApp.getUi().alert('✅ Trigger succesvol ingesteld! Het overzicht wordt nu elke 8 uur bijgewerkt.');
 }
