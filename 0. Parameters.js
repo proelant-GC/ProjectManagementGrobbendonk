@@ -9,6 +9,7 @@ const USER_SHEET = 'Users';           // Name of the sheet with allowed email ad
 
 // Global Configuration
 const TEMPLATES_IN_FOLDERS = true;    // Set to TRUE to copy files from within the structure, FALSE to use the separate templates folder
+const AUTO_MOVE_PROJECTS = true;      // NIEUW: Set to TRUE om projectmappen automatisch te verplaatsen op basis van status, FALSE om uit te schakelen
 const CLOSED_PROJECTS = ["Afgerond", "Stopgezet"]; // Statussen die niet meer geüpdatet hoeven te worden
 
 // Performance & Safety Limits
@@ -21,14 +22,14 @@ const MAX_RUNTIME_MS = 25 * 60 * 1000; // 25 min limit to prevent execution time
 function onOpen() {
   SpreadsheetApp.getUi()
     .createMenu('⚙️ Project Automatisatie')
-    .addItem('Start 8-uurlijkse Status Update', 'createUpdateTrigger')
+    .addItem('Start 2-uurlijkse Status Update', 'createUpdateTrigger')
     .addItem('Stop Status Update', 'stopTriggerFromMenu')
     .addItem('Manuele sync projectfiches','updateDashboardStatuses')
     .addToUi();
 }
 
 /**
- * Maakt de trigger aan om het dashboard elke 8 uur bij te werken.
+ * Maakt de trigger aan om het dashboard elke 2 uur bij te werken.
  */
 function createUpdateTrigger() {
   deleteUpdateTrigger(); // Voorkom dubbele triggers
@@ -36,7 +37,7 @@ function createUpdateTrigger() {
     .timeBased()
     .everyHours(2)
     .create();
-  SpreadsheetApp.getUi().alert('✅ Trigger succesvol ingesteld! Het overzicht wordt nu elke 8 uur bijgewerkt.');
+  SpreadsheetApp.getUi().alert('✅ Trigger succesvol ingesteld! Het overzicht wordt nu elke 2 uur bijgewerkt.');
 }
 
 /**

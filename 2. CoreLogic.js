@@ -71,12 +71,11 @@ function processProjectCreation(formData, taskId) {
     
     let paramMijlpalenMasterUrl, paramMijlpalenCelNaam, paramMijlpalenCelFiche;
     let paramKostenRamingMasterUrl, paramKostenRamingCelNaam, paramKostenRamingCelFiche;
-    let paramStandaardStatus = "In voorbereiding";
+    let paramStandaardStatus = "Voorstel"; // Fallback
     
     let overzichtUrl, colVolgnummer, colType, colNaam, colTeam, colLeider, colSponsor, colMap, colStatus;
     
     for (let i = 0; i < paramsData.length; i++) {
-      // FIX: .replace(/\s+/g, ' ') haalt dubbele spaties eruit zodat we altijd een exacte match hebben!
       const key = paramsData[i][0].toString().trim().toLowerCase().replace(/\s+/g, ' ');
       
       if (key.includes("structuur")) structUrl = paramsData[i][1];
@@ -123,10 +122,24 @@ function processProjectCreation(formData, taskId) {
       throw new Error("Eén of meerdere map-URL's in het parameterblad zijn ongeldig of ontbreken.");
     }
 
-    // 1. Create main project folder
+    // Ophalen van de status -> folder ID mapping uit de Dropdowns tab
+    const statusMapping = getStatusFolderMapping();
+
+    // 1. Create main project folder (in subfolder gebaseerd op status of in root)
     updateStatus(`Hoofdmap aanmaken: ${projectName}`);
-    const sharedDriveFolder = DriveApp.getFolderById(driveId);
-    const projectFolder = sharedDriveFolder.createFolder(projectName);
+    
+    let targetParentFolder;
+    
+    // Alleen in specifieke map plaatsen als AUTO_MOVE_PROJECTS aanstaat en de mapping bestaat
+    if (AUTO_MOVE_PROJECTS && statusMapping[paramStandaardStatus]) {
+      targetParentFolder = DriveApp.getFolderById(statusMapping[paramStandaardStatus]);
+      console.log(`[INFO] AUTO_MOVE aan: Project wordt direct geplaatst in folder ID verbonden aan: '${paramStandaardStatus}'`);
+    } else {
+      targetParentFolder = DriveApp.getFolderById(driveId); // Fallback naar Gedeelde Drive hoofdmap
+      console.log(`[INFO] AUTO_MOVE uit of geen Dropdown-mapping gevonden voor '${paramStandaardStatus}'. Project in root geplaatst.`);
+    }
+    
+    const projectFolder = targetParentFolder.createFolder(projectName);
     
     // Setup ID capture variables
     let ficheMasterName = "";
@@ -239,14 +252,13 @@ function processProjectCreation(formData, taskId) {
       }
     }
 
-    // 4c. Update KostenRaming (NU VOOR ALLE TABBLADEN)
+    // 4c. Update KostenRaming
     if (counts.ramingCopiedId) {
       updateStatus("Kostenraming bijwerken...");
       try {
         const ssRaming = SpreadsheetApp.openById(counts.ramingCopiedId);
-        const alleTabbladen = ssRaming.getSheets(); // Haalt alle sheets/tabbladen op
+        const alleTabbladen = ssRaming.getSheets(); 
         
-        // Loop door elk individueel tabblad heen
         for (let s = 0; s < alleTabbladen.length; s++) {
           const sheetRaming = alleTabbladen[s];
           
@@ -376,7 +388,39 @@ function getTaskStatus(taskId) {
 }
 
 /**
- * Loopt over het overzicht en updatet de projectstatussen vanuit de Projectfiches.
+ * Leest de Dropdowns tabblad in en retourneert een { "StatusNaam": "FolderID" } object.
+ */
+function getStatusFolderMapping() {
+  try {
+    const ss = SpreadsheetApp.openById(MASTER_SHEET_ID);
+    const sheet = ss.getSheetByName('Dropdowns');
+    if (!sheet) return {};
+    
+    // Lees kolommen C en D (vanaf rij 2)
+    const data = sheet.getRange(2, 3, sheet.getLastRow(), 2).getValues();
+    let mapping = {};
+    
+    for (let i = 0; i < data.length; i++) {
+      const status = data[i][0].toString().trim();
+      const url = data[i][1].toString().trim();
+      
+      if (status && url) {
+        const folderId = extractDriveId(url);
+        if (folderId) {
+          mapping[status] = folderId;
+        }
+      }
+    }
+    return mapping;
+  } catch (e) {
+    console.error("[ERROR] Kon Dropdown folder mappings niet ophalen:", e);
+    return {};
+  }
+}
+
+/**
+ * Loopt over het overzicht en updatet de projectstatussen EN Team, Leider, Sponsor velden
+ * vanuit de Projectfiches. Verplaatst tevens de projectmappen op basis van de status.
  */
 function updateDashboardStatuses() {
   const START_TIME = new Date().getTime();
@@ -385,56 +429,108 @@ function updateDashboardStatuses() {
   if (!lock.tryLock(5000)) return;
 
   try {
+    console.log("[START] updateDashboardStatuses script gestart.");
     const ss = SpreadsheetApp.openById(MASTER_SHEET_ID);
     const paramSheet = ss.getSheetByName(PARAMETER_SHEET);
     const paramsData = paramSheet.getDataRange().getValues();
 
     let overzichtUrl, colStatusLetter, colMapLetter, paramStatusCell, paramFicheUrl;
+    let colTeamLetter, colLeiderLetter, colSponsorLetter;
+    let paramTeamCell, paramLeaderCell, paramSponsorCell;
 
     for (let i = 0; i < paramsData.length; i++) {
       const key = paramsData[i][0].toString().trim().toLowerCase().replace(/\s+/g, ' ');
+      
       if (key === "overzicht url") overzichtUrl = paramsData[i][1];
       if (key === "overzicht : status project") colStatusLetter = paramsData[i][1];
       if (key === "overzicht : projectmap") colMapLetter = paramsData[i][1];
       if (key === "status project cel") paramStatusCell = paramsData[i][1]; 
       if (key === "projectfiche") paramFicheUrl = paramsData[i][1]; 
+      
+      // Velden voor Overzicht Update
+      if (key === "overzicht : team") colTeamLetter = paramsData[i][1];
+      if (key === "overzicht : projectleider / eindverantwoordelijke") colLeiderLetter = paramsData[i][1];
+      if (key === "overzicht : projectsponsor") colSponsorLetter = paramsData[i][1];
+      
+      // Velden uit Projectfiche
+      if (key === "verantwoordelijk team") paramTeamCell = paramsData[i][1];
+      if (key === "projectleider") paramLeaderCell = paramsData[i][1];
+      if (key === "projectsponsor") paramSponsorCell = paramsData[i][1];
     }
 
-    if (!overzichtUrl || !colStatusLetter || !colMapLetter || !paramStatusCell) return;
+    if (!overzichtUrl || !colStatusLetter || !colMapLetter || !paramStatusCell) {
+      console.warn("[WARNING] Kan essentiële parameters voor updateDashboardStatuses niet vinden.");
+      return;
+    }
 
     let ficheMasterName = "";
     if (paramFicheUrl) {
       const id = extractDriveId(paramFicheUrl);
       if (id) ficheMasterName = DriveApp.getFileById(id).getName();
     }
+    
+    const statusMapping = getStatusFolderMapping();
 
     const dashSS = SpreadsheetApp.openByUrl(overzichtUrl);
     const dashSheet = dashSS.getSheets()[0];
     const lastRow = dashSheet.getLastRow();
-    if (lastRow < 2) return; 
+    if (lastRow < 2) {
+      console.log("[INFO] Dashboard is leeg. Niets om bij te werken.");
+      return;
+    }
 
-    const colStatusIdx = letterToColumn(colStatusLetter);
-    const colMapIdx = letterToColumn(colMapLetter);
-
-    const statusRange = dashSheet.getRange(2, colStatusIdx, lastRow - 1, 1);
+    // Haal alle huidige arrays en waarden in 1x op voor snelheid
+    const numRows = lastRow - 1;
+    
+    const statusRange = dashSheet.getRange(2, letterToColumn(colStatusLetter), numRows, 1);
     const statusValues = statusRange.getValues();
 
-    const mapRange = dashSheet.getRange(2, colMapIdx, lastRow - 1, 1);
+    const mapRange = dashSheet.getRange(2, letterToColumn(colMapLetter), numRows, 1);
     const mapRichTexts = mapRange.getRichTextValues();
+
+    const teamRange = colTeamLetter ? dashSheet.getRange(2, letterToColumn(colTeamLetter), numRows, 1) : null;
+    const teamValues = teamRange ? teamRange.getValues() : null;
+    
+    const leiderRange = colLeiderLetter ? dashSheet.getRange(2, letterToColumn(colLeiderLetter), numRows, 1) : null;
+    const leiderValues = leiderRange ? leiderRange.getValues() : null;
+    
+    const sponsorRange = colSponsorLetter ? dashSheet.getRange(2, letterToColumn(colSponsorLetter), numRows, 1) : null;
+    const sponsorValues = sponsorRange ? sponsorRange.getValues() : null;
 
     let updatedCount = 0;
 
+    // Loop door elke projectrij in het dashboard (Rijen starten vanaf 2, dus i=0 correspondeert met rij 2)
     for (let i = 0; i < statusValues.length; i++) {
-      if ((new Date().getTime() - START_TIME) > MAX_RUNTIME_MS) break;
+      const rowNum = i + 2;
+
+      if ((new Date().getTime() - START_TIME) > MAX_RUNTIME_MS) {
+        console.warn("[WARNING] Script nadert de uitvoeringstijdslimiet. Process gestopt.");
+        break;
+      }
 
       const currentStatus = statusValues[i][0].toString().trim();
-      if (!currentStatus || CLOSED_PROJECTS.includes(currentStatus)) continue;
+      
+      if (!currentStatus) {
+        console.log(`[TRACE] Rij ${rowNum}: Skipped (Statusveld is leeg).`);
+        continue;
+      }
+      
+      if (CLOSED_PROJECTS.includes(currentStatus)) {
+        console.log(`[TRACE] Rij ${rowNum}: Skipped (Project heeft status '${currentStatus}').`);
+        continue;
+      }
 
       const folderLink = mapRichTexts[i][0].getLinkUrl();
-      if (!folderLink) continue;
+      if (!folderLink) {
+        console.log(`[TRACE] Rij ${rowNum}: Skipped (Geen projectmap link gevonden).`);
+        continue;
+      }
 
       const folderId = extractDriveId(folderLink);
-      if (!folderId) continue;
+      if (!folderId) {
+        console.log(`[TRACE] Rij ${rowNum}: Skipped (Kan geen geldige Drive ID uit map-link halen).`);
+        continue;
+      }
 
       try {
         const folder = DriveApp.getFolderById(folderId);
@@ -455,26 +551,114 @@ function updateDashboardStatuses() {
         if (ficheFile) {
           const ficheSS = SpreadsheetApp.openById(ficheFile.getId());
           const ficheSheet = ficheSS.getSheets()[0];
+          
           const realStatus = ficheSheet.getRange(paramStatusCell).getValue();
+          const realTeam = paramTeamCell ? ficheSheet.getRange(paramTeamCell).getValue() : null;
+          const realLeader = paramLeaderCell ? ficheSheet.getRange(paramLeaderCell).getValue() : null;
+          const realSponsor = paramSponsorCell ? ficheSheet.getRange(paramSponsorCell).getValue() : null;
 
+          let rowChanged = false;
+          let changes = []; // Houdt bij wat er exact op deze rij is gewijzigd
+
+          // 1. Controleer wijziging STATUS & Mapverplaatsing
           if (realStatus && realStatus !== currentStatus) {
             statusValues[i][0] = realStatus;
-            updatedCount++;
+            rowChanged = true;
+            changes.push(`Status ('${currentStatus}' -> '${realStatus}')`);
+
+            if (AUTO_MOVE_PROJECTS) {
+              const targetFolderId = statusMapping[realStatus];
+              if (targetFolderId) {
+                moveProjectFolderById(folder, realStatus, targetFolderId, rowNum);
+              } else {
+                console.warn(`[WARNING] Rij ${rowNum}: Kon map niet verplaatsen. Geen Folder URL in Dropdowns tab voor '${realStatus}'.`);
+              }
+            } else {
+               changes.push(`(Map NIET verplaatst wegens AUTO_MOVE_PROJECTS = false)`);
+            }
           }
+
+          // 2. Controleer wijziging TEAM
+          if (teamValues && realTeam !== "" && realTeam !== teamValues[i][0]) {
+            changes.push(`Team ('${teamValues[i][0]}' -> '${realTeam}')`);
+            teamValues[i][0] = realTeam;
+            rowChanged = true;
+          }
+
+          // 3. Controleer wijziging LEIDER
+          if (leiderValues && realLeader !== "" && realLeader !== leiderValues[i][0]) {
+            changes.push(`Leider ('${leiderValues[i][0]}' -> '${realLeader}')`);
+            leiderValues[i][0] = realLeader;
+            rowChanged = true;
+          }
+
+          // 4. Controleer wijziging SPONSOR
+          if (sponsorValues && realSponsor !== "" && realSponsor !== sponsorValues[i][0]) {
+            changes.push(`Sponsor ('${sponsorValues[i][0]}' -> '${realSponsor}')`);
+            sponsorValues[i][0] = realSponsor;
+            rowChanged = true;
+          }
+
+          // Eindoordeel voor deze rij loggen
+          if (rowChanged) {
+            updatedCount++;
+            console.log(`[TRACE] Rij ${rowNum}: AANGEPAST -> ${changes.join(', ')}.`);
+          } else {
+            console.log(`[TRACE] Rij ${rowNum}: Geen aanpassingen nodig.`);
+          }
+          
+        } else {
+           console.log(`[TRACE] Rij ${rowNum}: Skipped (Projectfiche niet gevonden in map '${folder.getName()}').`);
         }
       } catch (e) {
-        console.error(`[ERROR] Fout bij updaten rij ${i+2}: ${e.message}`);
+        console.error(`[ERROR] Rij ${rowNum}: Fout bij verwerken (Folder ID: ${folderId}): ${e.message}`);
       }
     }
 
+    // Alleen terugschrijven naar de Google Sheet als er daadwerkelijk rijen zijn aangepast
     if (updatedCount > 0) {
       statusRange.setValues(statusValues);
+      if (teamRange) teamRange.setValues(teamValues);
+      if (leiderRange) leiderRange.setValues(leiderValues);
+      if (sponsorRange) sponsorRange.setValues(sponsorValues);
+      console.log(`[SUCCESS] Totaal ${updatedCount} project(en) met wijzigingen succesvol weggeschreven naar dashboard.`);
+    } else {
+      console.log(`[INFO] Script succesvol afgerond, er hoefden in totaal geen projecten geüpdatet te worden.`);
     }
 
   } catch (error) {
     console.error(`[ERROR] updateDashboardStatuses gefaald:`, error);
   } finally {
     lock.releaseLock();
+    console.log("[EINDE] updateDashboardStatuses script afgerond.");
+  }
+}
+
+/**
+ * Helper functie om een projectmap te verplaatsen naar een specifieke folder ID
+ */
+function moveProjectFolderById(projectFolder, statusName, targetFolderId, rowNum) {
+  try {
+    const targetFolder = DriveApp.getFolderById(targetFolderId);
+    
+    // Controleer of de map niet toevallig al in de juiste map staat
+    const parents = projectFolder.getParents();
+    let alInJuisteMap = false;
+    while (parents.hasNext()) {
+      if (parents.next().getId() === targetFolderId) {
+        alInJuisteMap = true;
+        break;
+      }
+    }
+    
+    if (!alInJuisteMap) {
+      projectFolder.moveTo(targetFolder);
+      console.log(`[TRACE] Rij ${rowNum}: Projectmap '${projectFolder.getName()}' verplaatst naar statusmap '${statusName}'.`);
+    } else {
+      console.log(`[TRACE] Rij ${rowNum}: Projectmap '${projectFolder.getName()}' stond al in de map '${statusName}'.`);
+    }
+  } catch (e) {
+    console.error(`[ERROR] Rij ${rowNum}: Fout tijdens het verplaatsen van projectmap '${projectFolder.getName()}': ${e.message}`);
   }
 }
 
